@@ -1,4 +1,4 @@
-﻿// src/webhook.ts Ã¢â‚¬â€ Production HealthBridge Webhook
+﻿// src/webhook.ts — Production HealthBridge Webhook
 // Dual-model: Gemma (vision/OCR) + K2 Think V2 (deep reasoning)
 import { sendMessage } from './services/whatsapp-baileys.js';
 import { openrouterService } from './services/openrouter.js';
@@ -18,7 +18,7 @@ import { Language, VisionResult } from './types/index.js';
 import sharp from 'sharp';
 import axios from 'axios';
 
-// Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ Fetch Full-Quality Image (bypasses WhatsApp compression) Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// ─── Fetch Full-Quality Image (bypasses WhatsApp compression) ────────────────
 async function fetchFullQualityImage(mediaId: string): Promise<{ base64: string, mimeType: string }> {
   const token = process.env.WHATSAPP_TOKEN;
   if (!token) throw new Error("Missing WHATSAPP_TOKEN in environment");
@@ -53,15 +53,15 @@ export async function handleWhatsApp(request: any, reply: any) {
     let mediaType: string = body.MediaType || '';
     const mediaId: string = body.MediaId || '';
 
-    // Meta Production Webhook Ã¢â‚¬â€ fetch full resolution image using media_id
+    // Meta Production Webhook — fetch full resolution image using media_id
     if (mediaId && !mediaBuffer) {
-      console.log(`   Ã°Å¸â€œÂ¸ Fetching full-quality original image from Meta for media_id: ${mediaId}`);
+      console.log(`   📸 Fetching full-quality original image from Meta for media_id: ${mediaId}`);
       try {
         const fullQuality = await fetchFullQualityImage(mediaId);
         mediaBuffer = Buffer.from(fullQuality.base64, 'base64');
         mediaType = fullQuality.mimeType;
       } catch (err: any) {
-        console.error("   Ã¢ÂÅ’ Failed to fetch full-quality image:", err.message);
+        console.error("   ❌ Failed to fetch full-quality image:", err.message);
       }
     }
 
@@ -71,40 +71,40 @@ export async function handleWhatsApp(request: any, reply: any) {
 
     // Rate limit
     if (!checkRateLimit(from)) {
-      await sendMessage(from, RATE_LIMIT_MSG.en || 'Ã¢ÂÂ³ Too many messages. Please wait.');
+      await sendMessage(from, RATE_LIMIT_MSG.en || '⏳ Too many messages. Please wait.');
       return reply.code(200).send({ status: 'rate_limited' });
     }
 
     const session = getOrCreateSession(from);
 
-    // ===== 1. EMERGENCY OVERRIDE Ã¢â‚¬â€ instant, no LLM =====
+    // ===== 1. EMERGENCY OVERRIDE — instant, no LLM =====
     const emergencyLang = checkEmergency(text);
     if (emergencyLang) {
       session.language = emergencyLang;
       await sendMessage(from, getEmergencyResponse(emergencyLang));
-      console.log(`   Ã°Å¸Å¡Â¨ EMERGENCY [${emergencyLang}]`);
+      console.log(`   🚨 EMERGENCY [${emergencyLang}]`);
       return reply.code(200).send({ status: 'emergency' });
     }
 
     // ===== 2. TAKEN acknowledgment =====
     const lowerTrim = text.toLowerCase().trim();
-    if (['taken', 'tomado', 'Ã¥Â·Â²Ã¦Å“Â', 'Ã Â¤Â²Ã Â¤Â¿Ã Â¤Â¯Ã Â¤Â¾', 'Ã˜ÂªÃ™â€¦', 'Ã„â€˜ÃƒÂ£ uÃ¡Â»â€˜ng', 'Ã«Â³ÂµÃ¬Å¡Â©Ã¬â„¢â€žÃ«Â£Å’', 'ininom'].includes(lowerTrim)) {
+    if (['taken', 'tomado', '已服', 'लिया', 'تم', 'đã uống', '복용완료', 'ininom'].includes(lowerTrim)) {
       const response = handleTaken(from, session);
       await sendMessage(from, response);
       return reply.code(200).send({ status: 'taken' });
     }
 
-    // ===== 3. MEDIA Ã¢â‚¬â€ Images, PDFs, Documents =====
+    // ===== 3. MEDIA — Images, PDFs, Documents =====
     if (mediaBuffer) {
       return await handleMedia(from, mediaBuffer, mediaType, session, reply);
     }
 
-    // Empty text, no media Ã¢â‚¬â€ skip
+    // Empty text, no media — skip
     if (!text.trim()) return reply.code(200).send({ status: 'empty' });
 
     // ===== 4. CONTINUE ACTIVE FLOW =====
     if (session.currentFlow !== 'idle') {
-      console.log(`   Ã°Å¸â€â€ž Flow: ${session.currentFlow} step ${session.triageStep}`);
+      console.log(`   🔄 Flow: ${session.currentFlow} step ${session.triageStep}`);
       switch (session.currentFlow) {
         case 'triage':
           await continueTriage(from, text, session, sendMessage);
@@ -125,7 +125,7 @@ export async function handleWhatsApp(request: any, reply: any) {
 
     // ===== 5. DETECT INTENT =====
     const intent = await openrouterService.detectIntent(text, session.language);
-    console.log(`   Ã°Å¸Â§Â  Intent: ${intent.intent} [${intent.detectedLanguage}] (${intent.confidence})`);
+    console.log(`   🧠 Intent: ${intent.intent} [${intent.detectedLanguage}] (${intent.confidence})`);
 
     // Update language from detection
     const validLangs: Language[] = ['en', 'es', 'zh', 'hi', 'ar', 'vi', 'ko', 'tl', 'pt'];
@@ -176,7 +176,7 @@ export async function handleWhatsApp(request: any, reply: any) {
         break;
 
       default:
-        // General AI conversation Ã¢â‚¬â€ K2 Think V2 handles with deep reasoning
+        // General AI conversation — K2 Think V2 handles with deep reasoning
         addToConversationHistory(session, 'user', text);
         const aiResp = await openrouterService.chat(text, session.language, session.conversationHistory);
         addToConversationHistory(session, 'assistant', aiResp);
@@ -186,7 +186,7 @@ export async function handleWhatsApp(request: any, reply: any) {
 
     return reply.code(200).send({ status: 'processed', intent: intent.intent });
   } catch (err: any) {
-    console.error('Ã¢ÂÅ’ Webhook error:', err.message || err);
+    console.error('❌ Webhook error:', err.message || err);
     return reply.code(500).send({ error: 'Internal server error' });
   }
 }
@@ -215,11 +215,11 @@ async function handleMedia(
     }
   }
 
-  // Image Ã¢â‚¬â€ could be prescription, pill, report, etc.
+  // Image — could be prescription, pill, report, etc.
   try {
     const processingMsg = session.language === 'es'
-      ? 'Ã°Å¸â€Â Analizando tu imagen...'
-      : 'Ã°Å¸â€Â Analyzing your image...';
+      ? '🔍 Analizando tu imagen...'
+      : '🔍 Analyzing your image...';
     await sendMessage(from, processingMsg);
 
     const resized = await sharp(buffer)
@@ -267,10 +267,10 @@ async function handleMedia(
       await sendMessage(from, retryMsg);
     }
   } catch (err) {
-    console.error('   Ã¢ÂÅ’ Media processing error:', err);
+    console.error('   ❌ Media processing error:', err);
     const errorMsg = session.language === 'es'
-      ? 'Ã¢ÂÅ’ No pude procesar esa imagen. Ã‚Â¿PodrÃƒÂ­as enviarla de nuevo, preferiblemente como archivo (Ã°Å¸â€œÅ½ Ã¢â€ â€™ Documento)?'
-      : 'Ã¢ÂÅ’ I couldn\'t process that image. Could you send it again, preferably as a file (Ã°Å¸â€œÅ½ Ã¢â€ â€™ Document)?';
+      ? '❌ No pude procesar esa imagen. ¿Podrías enviarla de nuevo, preferiblemente como archivo (📎 → Documento)?'
+      : '❌ I couldn\'t process that image. Could you send it again, preferably as a file (📎 → Document)?';
     await sendMessage(from, errorMsg);
   }
 
@@ -318,7 +318,7 @@ async function handlePillIdentification(from: string, pill: any, session: any): 
   const k2Response = await openrouterService.analyzePillDeep(visionSummary, fdaContext, lang);
 
   if (k2Response) {
-    // K2 gave a thorough analysis Ã¢â‚¬â€ send it
+    // K2 gave a thorough analysis — send it
     await sendMessage(from, k2Response);
   } else {
     // Fallback to the structured pill ID response
@@ -332,39 +332,39 @@ async function sendStructuredPillResponse(from: string, pill: any, session: any)
   let msg = '';
 
   if (lang === 'es') {
-    msg = `Ã°Å¸â€™Å  *Medicamento Identificado*\n\n`;
+    msg = `💊 *Medicamento Identificado*\n\n`;
     msg += `*Nombre:* ${pill.medicationName || 'No identificado'}\n`;
-    if (pill.genericName) msg += `*GenÃƒÂ©rico:* ${pill.genericName}\n`;
+    if (pill.genericName) msg += `*Genérico:* ${pill.genericName}\n`;
     if (pill.dosage) msg += `*Dosis:* ${pill.dosage}\n`;
     if (pill.manufacturer) msg += `*Fabricante:* ${pill.manufacturer}\n`;
-    msg += `\n*Ã‚Â¿Para quÃƒÂ© sirve?*\n${pill.purpose || 'No disponible'}\n`;
-    if (pill.usEquivalent) msg += `\nÃ°Å¸â€¡ÂºÃ°Å¸â€¡Â¸ *Equivalente en EE.UU.:* ${pill.usEquivalent}\n`;
-    msg += `\n*Instrucciones:*\n${pill.instructions || 'Consulte a su mÃƒÂ©dico'}\n`;
+    msg += `\n*¿Para qué sirve?*\n${pill.purpose || 'No disponible'}\n`;
+    if (pill.usEquivalent) msg += `\n🇺🇸 *Equivalente en EE.UU.:* ${pill.usEquivalent}\n`;
+    msg += `\n*Instrucciones:*\n${pill.instructions || 'Consulte a su médico'}\n`;
     if (pill.warnings?.length) {
-      msg += `\nÃ¢Å¡Â Ã¯Â¸Â *Advertencias:*\n`;
-      pill.warnings.forEach((w: string) => { msg += `Ã¢â‚¬Â¢ ${w}\n`; });
+      msg += `\n⚠️ *Advertencias:*\n`;
+      pill.warnings.forEach((w: string) => { msg += `• ${w}\n`; });
     }
-    msg += `\nÃ°Å¸â€™Âµ *Ahorra dinero:* Busca en GoodRx.com o CostPlusDrugs.com para comparar precios`;
-    msg += `\nÃ°Å¸â€œÅ¾ Un farmacÃƒÂ©utico puede verificar esto GRATIS Ã¢â‚¬â€ solo entra y pregunta`;
+    msg += `\n💰 *Ahorra dinero:* Busca en GoodRx.com o CostPlusDrugs.com para comparar precios`;
+    msg += `\n📞 Un farmacéutico puede verificar esto GRATIS — solo entra y pregunta`;
   } else {
-    msg = `Ã°Å¸â€™Å  *Medication Identified*\n\n`;
+    msg = `💊 *Medication Identified*\n\n`;
     msg += `*Name:* ${pill.medicationName || 'Unknown'}\n`;
     if (pill.genericName) msg += `*Generic:* ${pill.genericName}\n`;
     if (pill.dosage) msg += `*Dosage:* ${pill.dosage}\n`;
     if (pill.manufacturer) msg += `*Manufacturer:* ${pill.manufacturer}\n`;
     msg += `\n*What it's for:*\n${pill.purpose || 'Not available'}\n`;
-    if (pill.usEquivalent) msg += `\nÃ°Å¸â€¡ÂºÃ°Å¸â€¡Â¸ *US Equivalent:* ${pill.usEquivalent}\n`;
+    if (pill.usEquivalent) msg += `\n🇺🇸 *US Equivalent:* ${pill.usEquivalent}\n`;
     msg += `\n*How to take:*\n${pill.instructions || 'Consult your doctor'}\n`;
     if (pill.warnings?.length) {
-      msg += `\nÃ¢Å¡Â Ã¯Â¸Â *Warnings:*\n`;
-      pill.warnings.forEach((w: string) => { msg += `Ã¢â‚¬Â¢ ${w}\n`; });
+      msg += `\n⚠️ *Warnings:*\n`;
+      pill.warnings.forEach((w: string) => { msg += `• ${w}\n`; });
     }
-    msg += `\nÃ°Å¸â€™Âµ *Save money:* Check GoodRx.com or CostPlusDrugs.com to compare prices`;
-    msg += `\nÃ°Å¸â€œÅ¾ A pharmacist can verify this for FREE Ã¢â‚¬â€ just walk in and ask`;
+    msg += `\n💰 *Save money:* Check GoodRx.com or CostPlusDrugs.com to compare prices`;
+    msg += `\n📞 A pharmacist can verify this for FREE — just walk in and ask`;
   }
 
   msg += `\n\n_Confidence: ${Math.round((pill.confidence || 0) * 100)}%_`;
-  msg += `\n\nÃ°Å¸â€™Â¬ Want to know more about this medication? Just ask!`;
+  msg += `\n\n💬 Want to know more about this medication? Just ask!`;
 
   await sendMessage(from, msg);
 }
@@ -452,5 +452,3 @@ function tryParseJSON(str: string): any {
     return null;
   } catch { return null; }
 }
-
-

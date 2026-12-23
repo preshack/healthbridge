@@ -2,7 +2,13 @@
 // HMAC hashing, rate limiting, input sanitization
 import { createHmac } from 'crypto';
 
-const HMAC_SECRET = process.env.HMAC_SECRET || 'healthbridge-default-secret-change-in-production';
+const HMAC_SECRET_ENV = process.env.HMAC_SECRET;
+if (!HMAC_SECRET_ENV) {
+  throw new Error(
+    'HMAC_SECRET environment variable is required. Add HMAC_SECRET to your .env file before starting HealthBridge.'
+  );
+}
+const HMAC_SECRET: string = HMAC_SECRET_ENV;
 
 // 1. HMAC phone hashing — never store raw phone numbers
 export function hashPhone(phone: string): string {

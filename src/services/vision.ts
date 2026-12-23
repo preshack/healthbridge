@@ -11,12 +11,12 @@ export async function processImage(
   _mimeType: string,
   language: Language
 ): Promise<VisionResult> {
-  const hfEndpoint = (process.env.HF_ENDPOINT || 'https://rz4jkue1a8x8i8nh.eu-west-1.aws.endpoints.huggingface.cloud').trim();
+  const hfEndpoint = (process.env.HF_ENDPOINT || '').trim();
   const hfToken = (process.env.HF_TOKEN || '').trim();
   const koncileApiUrl = (process.env.KONCILE_API_URL || 'https://api.koncile.ai').trim();
   const koncileApiKey = (process.env.KONCILE_API_KEY || '').trim();
 
-  // Always resize before Hugging Face â€” JSON payload limits can block full 4K PNGs.
+  // Always resize before Hugging Face — JSON payload limits can block full 4K PNGs.
   // This resolves the HTTP 500 Error scale issues and greatly speeds up the request.
   const processedImage = await sharp(buffer)
     .resize(640, 640, { fit: 'inside', withoutEnlargement: true })
@@ -45,7 +45,7 @@ export async function processImage(
     console.error('[Vision] HF Endpoint failed:', msg);
   }
 
-  // Fallback â€” return raw with low confidence
+  // Fallback — return raw with low confidence
   return { text: '', confidence: 0, source: 'cloud_vision' };
 }
 
@@ -182,6 +182,9 @@ async function callHuggingFace(
   if (!hfToken) {
     throw new Error('HF_TOKEN is not configured');
   }
+  if (!hfEndpoint) {
+    throw new Error('HF_ENDPOINT is not configured');
+  }
 
   const base64 = imageBuffer.toString('base64');
   const dataUrl = `data:image/jpeg;base64,${base64}`;
@@ -275,17 +278,17 @@ async function postToHfWithRetry(hfInput: string, hfEndpoint: string, hfToken: s
     return retryRes.data;
   }
 }
-// PDF handler â€” try text extraction first, Vision as fallback
+// PDF handler — try text extraction first, Vision as fallback
 export async function processPDF(buffer: Buffer): Promise<VisionResult> {
   try {
     const pdfParse = await import('pdf-parse');
     const data = await pdfParse.default(buffer);
     if (data.text.trim().length > 50) {
-      // Searchable PDF â€” perfect text, zero API cost
+      // Searchable PDF — perfect text, zero API cost
       return { text: data.text, confidence: 0.99, source: 'cloud_vision' };
     }
   } catch {}
-  // Scanned PDF â€” can't process without Vision
+  // Scanned PDF — can't process without Vision
   return { text: '', confidence: 0, source: 'cloud_vision' };
 }
 

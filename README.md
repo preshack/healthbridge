@@ -1,317 +1,113 @@
-<p align="center">
-  <img src="https://img.shields.io/badge/HackPrinceton-Spring%202026-orange?style=for-the-badge" alt="HackPrinceton Spring 2026"/>
-  <img src="https://img.shields.io/badge/Built%20in-36%20Hours-blueviolet?style=for-the-badge" alt="Built in 36 hours"/>
-  <img src="https://img.shields.io/badge/WhatsApp-25D366?style=for-the-badge&logo=whatsapp&logoColor=white" alt="WhatsApp"/>
-</p>
+# HealthBridge
 
-<h1 align="center">✚ HealthBridge</h1>
-<h3 align="center"><em>Healthcare for Everyone — in Your Language, on WhatsApp</em></h3>
+A WhatsApp health assistant written in TypeScript and Fastify. It answers questions in 9 languages (English, Spanish, Chinese, Hindi, Arabic, Vietnamese, Korean, Tagalog, Portuguese), checks drug interactions against FDA data, reads prescriptions and discharge documents from photos/PDFs, finds nearby community health centers, and routes emergency phrases straight to a 911 instruction without invoking an LLM.
 
-<p align="center">
-  <strong>A WhatsApp-based healthcare assistant that delivers drug interaction checks, symptom triage, prescription translation, and safe clinic navigation — powered by deterministic federal data sources and AI explanation — in 9+ languages.</strong>
-</p>
+## Features
 
-<p align="center">
-  <a href="https://wa.me/19204895575">📱 Try on WhatsApp</a> •
-  <a href="https://health-bridge-theta.vercel.app">🌐 Landing Page</a> •
-  <a href="#demo">🎥 Demo</a> •
-  <a href="#architecture">🏗️ Architecture</a>
-</p>
+| Feature | How it works |
+|---------|--------------|
+| Emergency override | Keyword/regex match in 9 languages (`src/data/emergency_keywords.ts`) runs before any AI call and returns a 911 / EMTALA response. |
+| Conversational symptom triage | Multi-turn questionnaire (`src/flows/triage.ts`) followed by MedlinePlus Connect guidance with local fallbacks (`src/services/medlineplus.ts`). |
+| Drug interaction check | Drug names are normalized with NIH RxNorm (`src/services/rxnorm.ts`) and checked against openFDA FAERS adverse-event counts and drug labels (`src/services/openfda.ts`). |
+| Prescription / document reader | Photos and PDFs are processed in `src/services/vision.ts` (text PDFs via `pdf-parse`; images via Koncile when `KONCILE_API_KEY` is set, otherwise a Hugging Face Inference Endpoint). Extracted medications flow through RxNorm/openFDA and K2 Think V2 explanations (`src/flows/medication.ts`). |
+| Pill identification | Image analysis through OpenRouter vision (`src/services/openrouter.ts`), verified against FDA data and explained with K2 Think V2 (`src/webhook.ts`). |
+| Clinic finder | ZIP code is geocoded with Zippopotam.us, then Haversine distance is used to rank bundled FQHC records (`src/services/fqhc.ts`). The bundled dataset `src/data/fqhc_data.json` contains **20 sample clinics** in NJ, NY, PA, and DC — it is not the full CMS FQHC list. |
+| Medication reminders | In-memory reminder flow with a TAKEN acknowledgment and a 3-step escalation definition (`src/flows/reminder.ts`). The current implementation schedules the initial reminder after 60 seconds (demo timing). |
+| Language support | 9 languages (`en`, `es`, `zh`, `hi`, `ar`, `vi`, `ko`, `tl`, `pt`) with auto-detection via intent classification and keyword checks. |
 
----
+## WhatsApp integration
 
-## 🚨 The Problem
+- Inbound and outbound messages use **Baileys** (`@whiskeysockets/baileys`), a WhatsApp Web multi-device client. On first run, scan the QR code at `http://localhost:3000/qr`; credentials are stored in `auth_info_baileys/` (gitignored).
+- Meta's Graph API is used only for one optional path: when a webhook payload includes a `media_id` without a buffer, `src/webhook.ts` downloads the full-resolution original with `WHATSAPP_TOKEN`.
+- There is **no Twilio integration** and no inbound webhook signature verification; access to the Baileys session is controlled by the linked-device QR pairing.
 
-Two crises. Millions of people. Zero good solutions.
+## AI stack
 
-| Metric | Scale | Source |
-|--------|-------|--------|
-| **53M** caregivers managing medications for family members | Most have zero medical training to check drug interactions | AARP / NAC 2023 |
-| **14,821** deaths annually from drug-drug interactions | Many preventable with basic interaction checking | FDA FAERS Database |
-| **48%** of undocumented immigrants stopped seeking care | Fear of immigration enforcement at medical facilities | KFF Health Policy Survey 2025 |
-| **25M+** limited-English speakers in the US | Cannot read prescriptions, navigate insurance, or call 911 | US Census Bureau |
-| **1.3M** ER visits annually from adverse drug events | A simple lookup could prevent the majority | CDC |
+| Component | Role |
+|-----------|------|
+| K2 Think V2 (`MBZUAI-IFM/K2-Think-v2` via `https://api.k2think.ai/v1`) | Deep reasoning, explanations, medication analysis (`src/services/k2-think.ts`). |
+| OpenRouter (`anthropic/claude-3-haiku`) | Intent detection, fallback chat, vision/pill analysis (`src/services/openrouter.ts`). |
+| Koncile API | Preferred async document/image extraction when `KONCILE_API_KEY` is set. |
+| Hugging Face Inference Endpoint | Fallback image OCR when `HF_TOKEN` and `HF_ENDPOINT` are set. |
 
-### 💊 The Caregiver Crisis
-- 72% manage 2+ medications with no system to check interactions
-- 24 hours/week of average unpaid care with no dose-tracking tools
-- Adverse drug events send 1.3M people to the ER annually
+## Data sources
 
-### 🌍 The Immigrant Access Crisis
-- 48% stopped seeking care after January 2025 policy changes
-- 25M+ people can't read English prescriptions or navigate the US healthcare system
-- FQHCs (Federally Qualified Health Centers) serve everyone regardless of immigration status — but most families don't know they exist
+| Source | Used for |
+|--------|----------|
+| NIH RxNorm (`rxnav.nlm.nih.gov`) | Drug name normalization to RxCUI. |
+| openFDA (`api.fda.gov`) | FAERS adverse-event counts and drug label information. |
+| NIH MedlinePlus Connect | Symptom guidance, with bundled fallbacks in `src/data/symptom_fallbacks.ts`. |
+| Zippopotam.us | ZIP code to latitude/longitude lookup for the clinic finder. |
+| Bundled FQHC data | 20 sample clinics in `src/data/fqhc_data.json`. |
 
----
+## Getting started
 
-## 💡 The Solution
+Prerequisites: Node.js 18+ and npm.
 
-**HealthBridge** is a WhatsApp chatbot that acts as a healthcare companion for immigrant families and caregivers. One message. No app download. No account. No insurance required. No immigration questions asked.
-
-### ✨ Seven Features. One WhatsApp Number.
-
-| Feature | How It Works | Data Source |
-|---------|-------------|-------------|
-| 🚨 **Emergency Override** | 911 dispatch in <50ms via keyword matching across 8 languages — no AI involved | Pure regex matching |
-| 🔬 **Symptom Triage** | CDC protocol rule tree routes users to ER vs. urgent care vs. home care | CDC + NIH MedlinePlus |
-| 💊 **Drug Interaction Scanner** | Queries real federal adverse event reports — "556 deaths" is a database lookup, not an AI guess | FDA FAERS (14M+ reports) |
-| 📄 **Prescription Translator** | Send a photo → structured extraction in your language (dosage, frequency, warnings) | MedGemma 4B + K2 Think V2 |
-| 🏥 **Safe Clinic Finder** | 1,400+ FQHCs with Haversine distance math — real addresses, not AI-generated ones | CMS Federal Dataset |
-| ⏰ **Medication Reminders** | Caregiver escalation chain: missed dose → 30min alert → 60min family notification | Deterministic timer system |
-| 🌐 **9+ Language Support** | Auto-detects language via Unicode script analysis + keyword detection | Zero-cost regex layer |
-
----
-
-<a id="architecture"></a>
-## 🏗️ Architecture — Not an AI Wrapper
-
-> *"Ask ChatGPT if warfarin and aspirin are dangerous. It'll say 'they might be.' HealthBridge queries the FDA database and tells you 556 people died. That number is federal data — not a language model."*
-
-### The Golden Rule
-**Every critical health decision is made by rule engines and federal data. AI only explains what the system already knows.**
-
-```
-┌──────────┐    ┌──────────┐    ┌─────────┐    ┌───────────┐    ┌──────────────────┐
-│ WhatsApp │───▶│ Security │───▶│  911?   │───▶│  Intent   │───▶│  Specialized     │
-│ Message  │    │   Gate   │    │(regex)  │    │  Router   │    │  Handlers        │
-└──────────┘    └──────────┘    └────┬────┘    └───────────┘    │                  │
-                                     │ YES                      │ • Symptom Triage │
-                                     ▼                          │ • Drug Scanner   │
-                              ┌────────────┐                    │ • Rx Translator  │
-                              │ 911 Direct │                    │ • Clinic Finder  │
-                              │   <50ms    │                    │ • Reminders      │
-                              └────────────┘                    └──────────────────┘
-```
-
-### What AI Does vs. What AI Does NOT Do
-
-| ✅ AI Does | ❌ AI Does NOT |
-|-----------|---------------|
-| Translates messages between 9+ languages | Detect emergency keywords (pure regex) |
-| Explains drug interactions in plain language | Look up drug interactions (FDA FAERS query) |
-| Reads prescription images (MedGemma OCR) | Find safe clinics (CMS dataset + Haversine math) |
-| Routes conversation intent | Check immigration-safe rights (static legal data) |
-| Generates warm, culturally-sensitive explanations | Flag interaction severity (deterministic scoring) |
-
----
-
-## 🧠 AI Stack
-
-### Two-Model Architecture
-
-| Model | Role | Why |
-|-------|------|-----|
-| **MedGemma 4B** ("The Eyes") | Medical image OCR — reads pill labels, prescription photos, packaging text | Google's model trained specifically on medical images. Handles 35+ language labels. Low temperature (0.1) for precise extraction. |
-| **K2 Think V2** ("The Brain") | Reasoning engine — maps foreign drugs to US equivalents, generates explanations | MBZUAI's 70B-parameter reasoning model. Multi-step problem solving with transparency. |
-
-**Why this split works:** MedGemma excels at visual perception accuracy (reading tiny text on blister packs). K2 Think V2 excels at reasoning depth (mapping Crocin → Paracetamol → Tylenol → safety warnings in Hindi with culturally relevant analogies). Neither alone is as good as both together.
-
-### The "5-Year-Old Doctor" Standard
-
-Every response must pass this test: **Could a grandmother in a village who's never seen a hospital understand this?**
-
-| ❌ Too Clinical | ✅ HealthBridge Style |
-|---|---|
-| "Acetaminophen is an analgesic and antipyretic" | "Acetaminophen helps with two things: it makes pain go away and it brings down fever (when your body gets too hot from fighting germs)" |
-| "Contraindicated in hepatic insufficiency" | "Don't take this if your liver is sick — your liver is like a filter that cleans your blood, and this medicine makes it work extra hard" |
-| "Take 500mg PO q6h PRN" | "Take one pill every 6 hours when you need it (morning, noon, evening, bedtime — 4 times maximum)" |
-
----
-
-## 🔒 Privacy & Security
-
-HealthBridge is built for the most vulnerable users — privacy is not a policy, it's the architecture.
-
-| Feature | Implementation |
-|---------|---------------|
-| 🔐 **Phone Hashing** | HMAC-SHA256 — raw phone numbers are never stored |
-| 🗑️ **Zero PHI at Rest** | Prescription images processed in memory, deleted immediately |
-| ✅ **Request Validation** | Twilio signature verification on every inbound webhook |
-| 🏛️ **Federal Data Only** | CMS, FDA FAERS, NIH MedlinePlus, RxNorm — public, auditable, verifiable |
-| 🚫 **No Accounts** | No registration, no login, no personal data collection |
-
----
-
-## 🛠️ Tech Stack
-
-### Backend (WhatsApp Bot)
-| Technology | Purpose |
-|-----------|---------|
-| **TypeScript** | Type-safe backend logic |
-| **Fastify** | High-performance HTTP server |
-| **Baileys** | WhatsApp Web API client |
-| **MedGemma 4B** | Medical image OCR via Google AI |
-| **K2 Think V2** | Multi-step medical reasoning (MBZUAI) |
-| **OpenFDA API** | Drug interaction verification |
-| **Sharp** | Image processing pipeline |
-
-### Landing Page
-| Technology | Purpose |
-|-----------|---------|
-| **Vanilla HTML/CSS/JS** | Zero-dependency static site |
-| **Three.js** | Interactive neural network hero + Earth globe |
-| **Space Grotesk + Inter** | Typography system |
-
-### Data Sources
-| Source | Data | Records |
-|--------|------|---------|
-| FDA FAERS | Adverse drug event reports | 14M+ |
-| CMS FQHC | Federally Qualified Health Centers | 1,400+ |
-| NIH MedlinePlus | Medical conditions & treatments | — |
-| RxNorm | Drug name normalization | — |
-| CDC Protocols | Symptom triage decision trees | — |
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js 18+
-- npm or yarn
-
-### Backend Setup
 ```bash
-# Clone the repo
 git clone https://github.com/preshack/healthbridge.git
 cd healthbridge
-
-# Install dependencies
 npm install
-
-# Set up environment variables
 cp .env.example .env
-# Add your API keys:
-#   K2_API_KEY=IFM-xxxxx
-#   GOOGLE_AI_KEY=xxxxx
-
-# Run development server
+# Fill in the values in .env (see table below)
 npm run dev
 ```
 
-### Landing Page
+`npm run dev` starts the Fastify server with `tsx` and the Baileys WhatsApp client. Open `http://localhost:3000/qr` to scan the pairing QR code. Other endpoints: `/` (status), `/health` (configuration summary), `POST /send` (`{ "to": "...", "message": "..." }`).
+
+Build and run:
+
 ```bash
-# Clone the landing page
-git clone https://github.com/sakshamXnp/health-bridge.git
-cd health-bridge
-
-# Serve locally (any static server works)
-npx http-server . -p 8080
-
-# Or deploy to Vercel
-# Just import the repo — zero config needed
+npm run build
+npm start
 ```
 
-### Environment Variables
-| Variable | Description |
-|----------|-------------|
-| `K2_API_KEY` | K2 Think V2 API key from MBZUAI |
-| `GOOGLE_AI_KEY` | Google AI API key for MedGemma |
+There is currently no automated test suite.
 
----
+## Environment variables
 
-## 📱 Try It Now
+Copy `.env.example` to `.env`. Every variable the code reads is listed below.
 
-**WhatsApp:** [+1 (920) 489-5575](https://wa.me/19204895575)
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `HMAC_SECRET` | Yes | none | Secret for HMAC-SHA256 phone hashing. The server throws on startup if unset. Generate with `openssl rand -hex 32`. |
+| `PORT` | No | `3000` | HTTP port for the Fastify server. |
+| `K2_API_KEY` | No | empty | K2 Think V2 API key. Without it, chat falls back to OpenRouter. |
+| `K2_BASE_URL` | No | `https://api.k2think.ai/v1` | K2 Think API base URL. |
+| `OPENROUTER_API_KEY` | No | empty | OpenRouter API key for intent detection, fallback chat, and image analysis. |
+| `KONCILE_API_KEY` | No | empty | Koncile API key. When set, Koncile is used for document extraction and the HF path is skipped. |
+| `KONCILE_API_URL` | No | `https://api.koncile.ai` | Koncile API base URL. |
+| `HF_TOKEN` | No | empty | Hugging Face token for the fallback vision endpoint. |
+| `HF_ENDPOINT` | No | empty | Hugging Face Inference Endpoint URL. Required when `HF_TOKEN` is used. |
+| `WHATSAPP_TOKEN` | No | empty | Meta Graph API access token used to download full-resolution media by `media_id`. |
 
-Send any of these to get started:
-- `"My mom takes warfarin and just got aspirin prescribed"` → Drug interaction check
-- `"chest pain"` → Emergency 911 dispatch (<50ms)
-- `"No tengo seguro, ¿puedo ir al médico?"` → Safe clinic finder (in Spanish)
-- 📸 *Send a prescription photo* → Instant translation in your language
-
----
-
-<a id="demo"></a>
-## 🎥 Demo Scenarios
-
-### Emergency Override (<50ms)
-```
-User: "chest pain"
-HealthBridge: 🚨 EMERGENCY DETECTED
-  → Connecting to 911 immediately
-  → Sharing approximate location
-  → Response: 23ms | No AI processed | Pure keyword match
-```
-
-### Drug Interaction Check
-```
-User: "My mom takes warfarin and just got aspirin prescribed"
-HealthBridge: 🚨 DRUG INTERACTION WARNING
-  → Warfarin + Aspirin: 556 deaths in FDA FAERS reports
-  → High severity bleeding risk
-  → Action: Contact prescriber immediately
-  → Source: FDA Federal Adverse Event Data
-```
-
-### Multilingual Prescription Translation
-```
-User: [sends photo of Indian Crocin 500mg box]
-User: "यह दवा क्या है?"
-
-HealthBridge (in Hindi):
-→ यह Paracetamol 500mg है (अमेरिका में इसे Tylenol कहते हैं)
-→ बिना डॉक्टर की पर्ची के मिल सकती है
-→ Walmart पर $3 में 100 गोलियाँ मिलती हैं
-→ ⚠️ शराब के साथ न लें — आपका लीवर वॉशिंग मशीन जैसा है...
-```
-
----
-
-## 🏆 HackPrinceton 2026 Tracks
-
-| Track | Relevance |
-|-------|-----------|
-| 🏥 **Healthcare Innovation** | End-to-end WhatsApp health system for underserved communities |
-| 🧬 **Regeneron Clinical Trials** | Drug interaction pipeline using FDA FAERS real-world evidence (14M+ reports) |
-| 🤖 **Eragon Internal Agents** | Multi-agent architecture: security gate → intent classifier → specialized handlers |
-| 📊 **Sonar Code Quality** | Clean TypeScript architecture, typed interfaces, comprehensive error handling |
-
----
-
-## 📁 Project Structure
+## Project structure
 
 ```
-healthbridge/                    # Backend (WhatsApp Bot)
+healthbridge/
 ├── src/
-│   ├── test-server.ts          # Fastify server entry point
-│   ├── webhook.ts              # WhatsApp webhook handler
-│   ├── prompts.ts              # AI prompt engineering
-│   ├── data/                   # Federal data sources
-│   ├── flows/                  # Conversation flow handlers
-│   ├── services/               # External API integrations
-│   └── types/                  # TypeScript type definitions
+│   ├── test-server.ts        # Fastify server + bot startup
+│   ├── webhook.ts            # Message routing and media handling
+│   ├── prompts.ts            # Prompt templates
+│   ├── data/                 # Emergency keywords, messages, rights text, symptom fallbacks, FQHC data
+│   ├── flows/                # Emergency, triage, medication, provider, reminder flows
+│   ├── services/             # WhatsApp/Baileys, OpenRouter, K2, vision, RxNorm, openFDA, MedlinePlus, FQHC, security, session
+│   └── types/                # TypeScript types
+├── .env.example
 ├── package.json
 ├── tsconfig.json
-├── PROMPT_ENGINEERING.md       # Detailed prompt design documentation
-└── README.md
-
-health-bridge/                   # Landing Page
-├── index.html                  # Single-page static site
-├── earth-day.jpg               # Globe texture
-├── earth-bump.png              # Globe bump map
-├── earth-specular.png          # Globe specular map
+├── PROMPT_ENGINEERING.md     # Prompt design notes
 └── README.md
 ```
 
----
+## Security notes
 
-## 👥 Team
+- Phone numbers are hashed with HMAC-SHA256 before being used as session/rate-limit keys (`src/services/security.ts`); raw numbers are kept only in the in-memory session object.
+- Rate limiting: 30 messages per 10 minutes per hashed phone.
+- Input is sanitized (HTML stripped, max 2000 characters).
+- Sessions are in-memory with a 30-minute expiry (`src/services/session.ts`).
+- `HMAC_SECRET` is required; there is no built-in fallback secret.
 
-| Member | Role | GitHub |
-|--------|------|--------|
-| **Preshak Bhattarai** | Backend Lead — WhatsApp bot, AI pipeline, Federal data integration | [@preshack](https://github.com/preshack) |
-| **Saksham** | Frontend Lead — Landing page, UI/UX design, deployment | [@sakshamXnp](https://github.com/sakshamXnp) |
+## License
 
----
-
-## 📄 License
-
-Built with ❤️ at HackPrinceton Spring 2026.
-
----
-
-<p align="center">
-  <strong>One WhatsApp message away from healthcare that speaks your language.</strong>
-  <br/>
-  <a href="https://wa.me/19204895575">📱 Try HealthBridge Now</a>
-</p>
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Preshak Bhattarai.
